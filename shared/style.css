@@ -92,6 +92,13 @@ body {
   margin-bottom: 0;
 }
 
+.badge-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .badge {
   display: inline-block;
   background: rgba(255, 255, 255, 0.18);
@@ -103,6 +110,11 @@ body {
   letter-spacing: 0.4px;
   text-transform: uppercase;
   color: #fff;
+}
+
+.badge-offline {
+  background: rgba(224, 178, 67, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.35);
 }
 
 .lang-toggle {

@@ -30,6 +30,7 @@
       checkoutTitle: "Before you leave",
       needHelp: "Need help? Message us anytime via Airbnb chat.",
       codeFallback: "Sent in Airbnb chat",
+      offlineBadge: "Offline",
     },
     el: {
       guideBadge: "Οδηγός Επισκεπτών",
@@ -58,20 +59,78 @@
       checkoutTitle: "Πριν φύγετε",
       needHelp: "Χρειάζεστε βοήθεια; Στείλτε μας μήνυμα στο Airbnb.",
       codeFallback: "Στο μήνυμα Airbnb",
+      offlineBadge: "Εκτός σύνδεσης",
     },
   };
 
-  const params = new URLSearchParams(window.location.search);
-  let lang = params.get("lang");
-  if (lang !== "el" && lang !== "en") {
-    lang =
-      navigator.language && navigator.language.toLowerCase().startsWith("el")
-        ? "el"
-        : "en";
+  const storageKey = `paros_guide:${window.location.pathname.replace(/index\.html$/, "")}`;
+  let savedState = {};
+  try {
+    savedState = JSON.parse(localStorage.getItem(storageKey) || "{}");
+  } catch (_) {
+    savedState = {};
   }
 
-  const guestName = (params.get("guest") || "").trim().slice(0, 40);
-  const dynamicCode = (params.get("code") || "").trim().slice(0, 24);
+  function saveState() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(savedState));
+    } catch (_) {}
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const hasQuery = window.location.search.length > 1;
+
+  let lang = params.get("lang") || (!hasQuery ? savedState.lang : "");
+  if (lang !== "el" && lang !== "en") {
+    lang =
+      savedState.lang ||
+      (navigator.language && navigator.language.toLowerCase().startsWith("el")
+        ? "el"
+        : "en");
+  }
+
+  const guestName = (
+    params.get("guest") ||
+    (!hasQuery ? savedState.guest || "" : "")
+  )
+    .trim()
+    .slice(0, 40);
+  const dynamicCode = (
+    params.get("code") ||
+    (!hasQuery ? savedState.code || "" : "")
+  )
+    .trim()
+    .slice(0, 24);
+
+  if (hasQuery) {
+    savedState.code = dynamicCode;
+    savedState.guest = guestName;
+    savedState.flags = {};
+    params.forEach((v, k) => {
+      if (!["code", "guest", "lang"].includes(k)) {
+        savedState.flags[k] = v;
+      }
+    });
+    if (params.has("lang")) savedState.lang = lang;
+    saveState();
+  }
+
+  function isParamTrue(name) {
+    const raw = hasQuery
+      ? params.get(name)
+      : savedState.flags && savedState.flags[name];
+    const val = (raw || "").trim().toLowerCase();
+    return val === "true" || val === "1";
+  }
+
+  function getVisibleHouseItems() {
+    return (data.houseItems || []).filter((item) => {
+      if (item.showWhenParam && !isParamTrue(item.showWhenParam)) return false;
+      if (item.hideWhenParam && isParamTrue(item.hideWhenParam)) return false;
+      return true;
+    });
+  }
+
   let activeTab = "checkin";
   const hashTab = window.location.hash.replace("#", "");
   if (["checkin", "house", "area", "checkout"].includes(hashTab)) {
@@ -187,7 +246,12 @@
       "div",
       hasCover ? "hero-top hero-top-overlay" : "hero-top"
     );
-    topBar.appendChild(el("span", "badge", UI[lang].guideBadge));
+    const badges = el("div", "badge-group");
+    badges.appendChild(el("span", "badge", UI[lang].guideBadge));
+    if (navigator.onLine === false) {
+      badges.appendChild(el("span", "badge badge-offline", UI[lang].offlineBadge));
+    }
+    topBar.appendChild(badges);
 
     const langToggle = el("div", "lang-toggle");
     ["en", "el"].forEach((code) => {
@@ -199,6 +263,8 @@
       b.type = "button";
       b.addEventListener("click", () => {
         lang = code;
+        savedState.lang = lang;
+        saveState();
         render();
       });
       langToggle.appendChild(b);
@@ -393,16 +459,7 @@
       pHouse.appendChild(wCard);
     }
 
-    function isParamTrue(name) {
-      const val = (params.get(name) || "").trim().toLowerCase();
-      return val === "true" || val === "1";
-    }
-
-    const visibleHouseItems = (data.houseItems || []).filter((item) => {
-      if (item.showWhenParam && !isParamTrue(item.showWhenParam)) return false;
-      if (item.hideWhenParam && isParamTrue(item.hideWhenParam)) return false;
-      return true;
-    });
+    const visibleHouseItems = getVisibleHouseItems();
 
     if (visibleHouseItems.length) {
       pHouse.appendChild(el("div", "section-title", UI[lang].houseTipsTitle));
@@ -500,4 +557,48 @@
   }
 
   render();
+
+  window.addEventListener("online", render);
+  window.addEventListener("offline", render);
+
+  // Register Service Worker and precache only this property's assets for offline use
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker
+        .register("../sw.js", { scope: "../" })
+        .then((reg) => {
+          const urls = new Set([
+            window.location.pathname,
+            "./index.html",
+            "./data.js",
+            "./manifest.webmanifest",
+            "../shared/style.css",
+            "../shared/app.js",
+            "../shared/icon-192.png",
+          ]);
+          if (data.coverImage) urls.add(data.coverImage);
+          (data.steps || []).forEach((s) => {
+            if (s.image) urls.add(s.image);
+            (s.images || []).forEach((p) => {
+              if (p.src) urls.add(p.src);
+            });
+          });
+          getVisibleHouseItems().forEach((item) => {
+            if (item.image) urls.add(item.image);
+          });
+
+          const sendPrecache = (sw) => {
+            if (sw) sw.postMessage({ type: "PRECACHE_URLS", urls: [...urls] });
+          };
+          if (reg.active) sendPrecache(reg.active);
+          if (reg.installing) {
+            reg.installing.addEventListener("statechange", (e) => {
+              if (e.target.state === "activated") sendPrecache(e.target);
+            });
+          }
+          if (reg.waiting) sendPrecache(reg.waiting);
+        })
+        .catch(() => {});
+    });
+  }
 })();

@@ -1,6 +1,6 @@
 # Paros Airbnb Guest Guides (GitHub Pages)
 
-Μονοσέλιδος, mobile-first ψηφιακός οδηγός άφιξης & διαμονής για φιλοξενία στο **GitHub Pages**, με κοινό template (`shared/`) και ξεχωριστή σελίδα για κάθε κατάλυμα.
+- **PWA / Offline υποστήριξη:** Με το `sw.js` και το `manifest.webmanifest`, μόλις ο επισκέπτης ανοίξει το link μία φορά, η σελίδα και οι φωτογραφίες της αποθηκεύονται τοπικά ώστε να λειτουργούν και χωρίς internet (καθώς και μέσω *Add to Home Screen*).
 
 ## Δομή φακέλων
 
